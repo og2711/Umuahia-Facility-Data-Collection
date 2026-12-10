@@ -1,0 +1,14 @@
+{
+  "name": "Facility Data Collection",
+  "short_name": "Facilities",
+  "description": "Field capture of petroleum facility coordinates, photos and license status.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f6f5",
+  "theme_color": "#0b6b3a",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

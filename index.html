@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b6b3a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Facility Data Collection</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/icon.svg" />
+  <link rel="stylesheet" href="js/vendor/leaflet-1.9.4/leaflet.css" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <button id="backBtn" class="icon-btn" hidden aria-label="Back">&#8592;</button>
+    <h1 id="title">Facilities</h1>
+    <span id="netStatus" class="net" title="Network status"></span>
+  </header>
+
+  <!-- ============ LOGIN VIEW (cloud mode) ============ -->
+  <main id="loginView" class="view" hidden>
+    <form id="loginForm" class="card login">
+      <h2>Sign in</h2>
+      <p class="hint">Use the account your supervisor created for you. You need to be online to sign in the first time; after that the app works offline.</p>
+      <label for="loginEmail">Email</label>
+      <input id="loginEmail" type="email" autocomplete="username" required />
+      <label for="loginPassword">Password</label>
+      <input id="loginPassword" type="password" autocomplete="current-password" required />
+      <p id="loginError" class="error" role="alert"></p>
+      <button type="submit" class="btn btn-wide">Sign in</button>
+    </form>
+  </main>
+
+  <!-- ============ LIST VIEW ============ -->
+  <main id="listView" class="view" hidden>
+    <section id="accountCard" class="card account">
+      <div class="account-row">
+        <div>
+          <strong id="accountName"></strong>
+          <span id="syncStatus" class="hint"></span>
+        </div>
+        <button id="signOutBtn" class="btn btn-ghost btn-sm">Sign out</button>
+      </div>
+      <button id="syncBtn" class="btn btn-wide">Sync now</button>
+    </section>
+
+    <section class="stats">
+      <div><strong id="statTotal">0</strong><span>All facilities</span></div>
+      <div><strong id="statToday">0</strong><span>Mine</span></div>
+      <div><strong id="statPending">0</strong><span id="statPendingLabel">Not synced</span></div>
+    </section>
+
+    <div id="scopeToggle" class="segmented" role="group" aria-label="Which facilities to show">
+      <button type="button" data-scope="all" aria-pressed="true">All facilities</button>
+      <button type="button" data-scope="mine" aria-pressed="false">My records</button>
+    </div>
+
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="Search facilities…" title="Searches name, LGA, address, license no., officer, type and status" />
+      <select id="filterType" aria-label="Filter by facility type">
+        <option value="">All types</option>
+      </select>
+    </div>
+
+    <section class="card map-card">
+      <div id="map" class="map" aria-label="Map of captured facilities"></div>
+      <div id="mapLegend" class="legend"></div>
+    </section>
+
+    <p id="resultInfo" class="hint result-info"></p>
+    <ul id="recordList" class="record-list"></ul>
+    <p id="emptyState" class="empty">No facilities captured yet.<br />Tap <b>+ New facility</b> to start.</p>
+
+    <section class="card export">
+      <h2>Export data</h2>
+      <p id="exportHint" class="hint">Records upload automatically when online. Export is a backup copy of your records on this device.</p>
+      <div class="btn-row">
+        <button id="exportZip" class="btn">ZIP (CSV + photos)</button>
+        <button id="exportCsv" class="btn btn-ghost">CSV only</button>
+        <button id="exportGeo" class="btn btn-ghost">GeoJSON</button>
+      </div>
+    </section>
+
+    <button id="newBtn" class="fab">+ New facility</button>
+  </main>
+
+  <!-- ============ DETAIL VIEW ============ -->
+  <main id="detailView" class="view" hidden>
+    <section class="card">
+      <div class="detail-head">
+        <h2 id="dName"></h2>
+        <span id="dBadge" class="badge"></span>
+      </div>
+      <dl id="dFields" class="fields"></dl>
+    </section>
+    <section class="card">
+      <h2>Photos</h2>
+      <div id="dPhotos" class="detail-photos"></div>
+      <p id="dPhotoNote" class="hint"></p>
+    </section>
+    <div class="btn-row">
+      <a id="dDirections" class="btn btn-ghost" target="_blank" rel="noopener">Directions</a>
+      <button type="button" id="dEdit" class="btn btn-primary">Edit record</button>
+    </div>
+  </main>
+
+  <!-- ============ FORM VIEW ============ -->
+  <main id="formView" class="view" hidden>
+    <form id="recordForm" novalidate>
+      <fieldset class="card">
+        <legend>Facility</legend>
+
+        <label>Facility type <span class="req">*</span></label>
+        <div id="typeOptions" class="chip-group" role="radiogroup"></div>
+
+        <label for="stationName">Station / facility name <span class="req">*</span></label>
+        <input id="stationName" name="stationName" type="text" required autocapitalize="words" />
+
+        <label for="lga">LGA</label>
+        <select id="lga" name="lga"><option value="">Select LGA</option></select>
+
+        <label for="address">Address / landmark</label>
+        <input id="address" name="address" type="text" />
+      </fieldset>
+
+      <fieldset class="card">
+        <legend>Location <span class="req">*</span></legend>
+        <button type="button" id="gpsBtn" class="btn btn-wide">&#128205; Capture coordinates</button>
+        <p id="gpsStatus" class="hint"></p>
+        <div class="grid-2">
+          <div>
+            <label for="lat">Latitude</label>
+            <input id="lat" name="lat" type="number" step="any" inputmode="decimal" />
+          </div>
+          <div>
+            <label for="lng">Longitude</label>
+            <input id="lng" name="lng" type="number" step="any" inputmode="decimal" />
+          </div>
+        </div>
+        <p class="hint">Accuracy: <span id="accuracy">—</span></p>
+      </fieldset>
+
+      <fieldset class="card">
+        <legend>Photos <span class="req">*</span></legend>
+        <div class="photo-grid">
+          <div class="photo-slot" data-slot="0">
+            <span class="photo-label">Photo 1 — Front / signage</span>
+            <img alt="" hidden />
+            <label class="btn btn-ghost">
+              <input type="file" accept="image/*" capture="environment" hidden />
+              <span>Take photo</span>
+            </label>
+          </div>
+          <div class="photo-slot" data-slot="1">
+            <span class="photo-label">Photo 2 — Facility / tanks</span>
+            <img alt="" hidden />
+            <label class="btn btn-ghost">
+              <input type="file" accept="image/*" capture="environment" hidden />
+              <span>Take photo</span>
+            </label>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset class="card">
+        <legend>License</legend>
+        <label>License status <span class="req">*</span></label>
+        <div id="licenseOptions" class="chip-group" role="radiogroup"></div>
+
+        <label for="licenseNo">License number</label>
+        <input id="licenseNo" name="licenseNo" type="text" autocapitalize="characters" />
+
+        <label for="licenseExpiry">License expiry date</label>
+        <input id="licenseExpiry" name="licenseExpiry" type="date" />
+      </fieldset>
+
+      <fieldset class="card">
+        <legend>Notes</legend>
+        <textarea id="remarks" name="remarks" rows="3" placeholder="Observations, contact person, phone…"></textarea>
+      </fieldset>
+
+      <p id="formError" class="error" role="alert"></p>
+      <div class="btn-row sticky">
+        <button type="button" id="deleteBtn" class="btn btn-danger" hidden>Delete</button>
+        <button type="submit" class="btn btn-primary">Save record</button>
+      </div>
+    </form>
+  </main>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script src="js/config.js"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/vendor/supabase-2.119.2.js"></script>
+  <script src="js/vendor/leaflet-1.9.4/leaflet.js"></script>
+  <script src="js/db.js"></script>
+  <script src="js/abia-boundary.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/cloud.js"></script>
+  <script src="js/zip.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
