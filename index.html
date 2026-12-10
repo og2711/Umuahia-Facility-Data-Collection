@@ -7,22 +7,29 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Facility Data Collection</title>
+  <title>NMDPRA Abia State Asset Data Collection</title>
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="icons/icon.svg" />
+  <meta name="apple-mobile-web-app-title" content="NMDPRA Asset Register" />
+  <meta name="application-name" content="NMDPRA Asset Register" />
+  <link rel="icon" href="icons/favicon-32.png" type="image/png" sizes="32x32" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" sizes="180x180" />
   <link rel="stylesheet" href="js/vendor/leaflet-1.9.4/leaflet.css" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
   <header class="topbar">
     <button id="backBtn" class="icon-btn" hidden aria-label="Back">&#8592;</button>
-    <h1 id="title">Facilities</h1>
+    <img id="brandLogo" class="brand-logo" src="icons/nmdpra-logo-96.png" alt="NMDPRA logo" hidden />
+    <h1 id="title">Abia State Asset Register</h1>
     <span id="netStatus" class="net" title="Network status"></span>
   </header>
 
   <!-- ============ LOGIN VIEW (cloud mode) ============ -->
   <main id="loginView" class="view" hidden>
+    <div class="login-brand">
+      <img src="icons/nmdpra-logo-256.png" alt="NMDPRA logo" width="128" height="128" />
+      <h1>NMDPRA Abia State Asset Data Collection</h1>
+    </div>
     <form id="loginForm" class="card login">
       <h2>Sign in</h2>
       <p class="hint">Use the account your supervisor created for you. You need to be online to sign in the first time; after that the app works offline.</p>
@@ -39,7 +46,13 @@
   <main id="listView" class="view" hidden>
     <section id="accountCard" class="card account">
       <div class="account-row">
-        <div>
+        <button type="button" id="avatarBtn" class="avatar" aria-label="Change profile picture" title="Change profile picture">
+          <img id="avatarImg" alt="" hidden />
+          <span id="avatarInitials"></span>
+          <span class="avatar-edit" aria-hidden="true">&#9998;</span>
+        </button>
+        <input id="avatarInput" type="file" accept="image/*" hidden />
+        <div class="account-text">
           <strong id="accountName"></strong>
           <span id="syncStatus" class="hint"></span>
         </div>

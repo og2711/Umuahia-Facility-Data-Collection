@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump VERSION whenever you deploy changes.
-const VERSION = "v5";
+const VERSION = "v7";
 const CACHE = `facility-collector-${VERSION}`;
 const ASSETS = [
   "./",
@@ -17,7 +17,14 @@ const ASSETS = [
   "js/zip.js",
   "js/app.js",
   "manifest.webmanifest",
-  "icons/icon.svg",
+  "icons/icon-192.png",
+  "icons/icon-512.png",
+  "icons/icon-maskable-192.png",
+  "icons/icon-maskable-512.png",
+  "icons/apple-touch-icon.png",
+  "icons/favicon-32.png",
+  "icons/nmdpra-logo-96.png",
+  "icons/nmdpra-logo-256.png",
 ];
 
 self.addEventListener("install", (e) => {

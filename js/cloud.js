@@ -213,10 +213,28 @@ window.Cloud = (() => {
     return Object.fromEntries(data.filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
   }
 
+  // ---------- profile picture (avatars/<user id>/avatar.jpg) ----------
+  const avatarPath = () => `${cachedProfile()?.id}/avatar.jpg`;
+
+  async function uploadAvatar(blob) {
+    const { error } = await client.storage.from("avatars")
+      .upload(avatarPath(), blob, { upsert: true, contentType: "image/jpeg", cacheControl: "60" });
+    if (error) throw new Error(error.message);
+  }
+
+  // Returns a Blob, or null if the user has no picture yet.
+  async function downloadAvatar() {
+    const { data, error } = await client.storage.from("avatars").download(avatarPath());
+    if (error) return null;
+    return data;
+  }
+
   return {
     enabled,
     fetchAll,
     photoUrls,
+    uploadAvatar,
+    downloadAvatar,
     init,
     signIn,
     signOut,

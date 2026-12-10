@@ -103,6 +103,7 @@
   async function sync({ quiet = true, force = false } = {}) {
     if (!configured || !Cloud.user()) return;
     const res = await Cloud.syncAll();
+    syncAvatar();
     const last = Date.parse(Cloud.state().lastFetchAt || 0) || 0;
     let fetchError = null;
     if (force || res.synced > 0 || Date.now() - last > FETCH_EVERY_MS) {
@@ -158,11 +159,90 @@
     });
   }
 
+  function setHeader(title, logo = false) {
+    $("#title").textContent = title;
+    $("#brandLogo").hidden = !logo;
+  }
+
+  // ---------- profile picture ----------
+  // Kept on the phone (so it shows offline) and in Supabase Storage (avatars/<user id>/avatar.jpg).
+  const avatarKey = () => `avatar:${Cloud.user()?.id}`;
+  const avatarPendingKey = () => `avatarPending:${Cloud.user()?.id}`;
+  const store = {
+    get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+    set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
+  };
+  let avatarChecked = false; // looked for a server copy this session?
+
+  function renderAvatar() {
+    const name = currentOfficer();
+    const initials = name.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+    const data = store.get(avatarKey());
+    $("#avatarImg").hidden = !data;
+    if (data) $("#avatarImg").src = data; else $("#avatarImg").removeAttribute("src");
+    $("#avatarInitials").hidden = Boolean(data);
+    $("#avatarInitials").textContent = initials || "?";
+  }
+
+  // Centre-crop to a 256px square JPEG data URL.
+  async function squareAvatar(file) {
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const side = Math.min(bmp.width, bmp.height);
+    const c = document.createElement("canvas");
+    c.width = c.height = 256;
+    c.getContext("2d").drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 256, 256);
+    bmp.close?.();
+    return c.toDataURL("image/jpeg", 0.85);
+  }
+
+  const dataUrlToBlob = (u) => fetch(u).then((r) => r.blob());
+  const blobToDataUrl = (b) => new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(b); });
+
+  async function syncAvatar() {
+    if (!Cloud.user() || !navigator.onLine) return;
+    const data = store.get(avatarKey());
+    if (data && store.get(avatarPendingKey())) {
+      try { await Cloud.uploadAvatar(await dataUrlToBlob(data)); store.set(avatarPendingKey(), null); }
+      catch (err) { console.warn("Avatar upload failed", err); }
+    } else if (!data && !avatarChecked) {
+      avatarChecked = true; // e.g. signed in on a new phone: fetch the picture once
+      const blob = await Cloud.downloadAvatar().catch(() => null);
+      if (blob) { store.set(avatarKey(), await blobToDataUrl(blob)); renderAvatar(); }
+    }
+  }
+
+  $("#avatarBtn").addEventListener("click", () => $("#avatarInput").click());
+  $("#avatarInput").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    const btn = $("#avatarBtn");
+    btn.classList.add("busy");
+    try {
+      const data = await squareAvatar(file);
+      store.set(avatarKey(), data);
+      store.set(avatarPendingKey(), "1");
+      renderAvatar();
+      if (navigator.onLine) {
+        await syncAvatar();
+        toast(store.get(avatarPendingKey()) ? "Picture saved · will upload later" : "Profile picture updated");
+      } else {
+        toast("Picture saved · uploads when online");
+      }
+    } catch (err) {
+      console.error(err);
+      toast("Could not use that picture. Try another.");
+    } finally {
+      btn.classList.remove("busy");
+    }
+  });
+
   function showLogin() {
     stopGps();
+    avatarChecked = false;
     ["#listView", "#formView", "#detailView", "#backBtn"].forEach((s) => ($(s).hidden = true));
     $("#loginView").hidden = false;
-    $("#title").textContent = "Facility Data Collection";
+    setHeader("");
   }
 
   // ---------- network indicator ----------
@@ -186,7 +266,8 @@
     $("#detailView").hidden = true;
     $("#listView").hidden = false;
     $("#backBtn").hidden = true;
-    $("#title").textContent = "Facilities";
+    setHeader("Abia State Asset Register", true);
+    renderAvatar();
     renderList();
     scrollTo(0, 0);
   }
@@ -230,7 +311,7 @@
     $("#detailView").hidden = true;
     $("#formView").hidden = false;
     $("#backBtn").hidden = false;
-    $("#title").textContent = id ? "Edit facility" : "New facility";
+    setHeader(id ? "Edit facility" : "New facility");
     scrollTo(0, 0);
   }
 
@@ -296,7 +377,7 @@
     $("#formView").hidden = true;
     $("#detailView").hidden = false;
     $("#backBtn").hidden = false;
-    $("#title").textContent = "Facility";
+    setHeader("Facility");
     scrollTo(0, 0);
   }
 

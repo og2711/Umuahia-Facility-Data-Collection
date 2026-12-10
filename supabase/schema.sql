@@ -169,3 +169,25 @@ drop policy if exists "photos: admin delete" on storage.objects;
 create policy "photos: admin delete" on storage.objects
   for delete to authenticated
   using (bucket_id = 'facility-photos' and public.is_admin());
+
+-- =========================================================
+-- Profile pictures (see migrations/003_avatars.sql)
+-- =========================================================
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('avatars', 'avatars', false, 1048576, array['image/jpeg'])
+on conflict (id) do nothing;
+
+drop policy if exists "avatars: upload own" on storage.objects;
+create policy "avatars: upload own" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists "avatars: replace own" on storage.objects;
+create policy "avatars: replace own" on storage.objects
+  for update to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists "avatars: read signed-in" on storage.objects;
+create policy "avatars: read signed-in" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'avatars');

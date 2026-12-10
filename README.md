@@ -73,6 +73,13 @@ When `js/supabase-config.js` has a URL and key, the app requires officers to sig
 3. **Authentication → Sign In / Providers → Email:** turn **off** "Allow new users to sign up", so only accounts you create can log in.
 4. **Project Settings → API:** copy the Project URL and the `anon` (publishable) key into `js/supabase-config.js`.
 
+### Updating an existing project
+
+[`supabase/schema.sql`](supabase/schema.sql) always holds the full setup. If you ran an older version, run the files in [`supabase/migrations/`](supabase/migrations/) that you haven't run yet:
+
+- `002_shared_read.sql`: all signed-in officers can view every facility (shared map and search)
+- `003_avatars.sql`: profile pictures (private `avatars` bucket; each officer can only replace their own picture)
+
 ### Adding officers
 
 **Authentication → Users → Add user → Create new user**: enter their email and a password, and tick *Auto Confirm User*. To set their display name, run this in the SQL Editor:
@@ -105,4 +112,3 @@ update profiles set role = 'admin' where id = (select id from auth.users where e
 
 1. **Admin dashboard**: a web page for supervisors with a map, filters by type/LGA/license status, and photo previews.
 2. **Pull to device**: download an officer's past records when they sign in on a new phone.
-3. PNG icons (192/512 px) for better iOS home-screen support.
