@@ -40,7 +40,7 @@ create table if not exists public.facilities (
   officer_id        uuid not null default auth.uid() references auth.users (id),
   officer_name      text,
   facility_type     text not null check (facility_type in
-                      ('LPG Add-On', 'LPG Plant', 'Filling Station', 'PMS/AGO Storage')),
+                      ('LPG Add-On', 'LPG Plant', 'Filling Station', 'PMS/AGO Storage', 'Industrial Facility')),
   station_name      text not null,
   lga               text,
   address           text,

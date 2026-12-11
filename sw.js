@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump VERSION whenever you deploy changes.
-const VERSION = "v7";
+const VERSION = "v15";
 const CACHE = `facility-collector-${VERSION}`;
 const ASSETS = [
   "./",
@@ -13,6 +13,7 @@ const ASSETS = [
   "js/vendor/leaflet-1.9.4/leaflet.css",
   "js/abia-boundary.js",
   "js/map.js",
+  "js/summary.js",
   "js/db.js",
   "js/zip.js",
   "js/app.js",

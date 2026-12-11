@@ -103,7 +103,15 @@
   async function sync({ quiet = true, force = false } = {}) {
     if (!configured || !Cloud.user()) return;
     const res = await Cloud.syncAll();
-    syncAvatar();
+    // Online but couldn't get a session yet (token still renewing after being offline): retry soon.
+    clearTimeout(sync.retry);
+    if (res.skipped && navigator.onLine) {
+      sync.attempts = (sync.attempts || 0) + 1;
+      if (sync.attempts <= 5) sync.retry = setTimeout(() => sync(), 3000 * sync.attempts);
+    } else {
+      sync.attempts = 0;
+    }
+    syncAvatar({ force });
     const last = Date.parse(Cloud.state().lastFetchAt || 0) || 0;
     let fetchError = null;
     if (force || res.synced > 0 || Date.now() - last > FETCH_EVERY_MS) {
@@ -120,7 +128,7 @@
     $("#loginError").textContent = "Server not configured: add the Supabase URL and anon key in js/supabase-config.js.";
     $("#loginForm button").disabled = true;
   } else {
-    Cloud.init({ onSignedOut: () => showLogin() });
+    Cloud.init({ onSignedOut: () => showLogin(), onSessionRestored: () => sync() });
     Cloud.onChange(renderSyncStatus);
     $("#syncBtn").addEventListener("click", () => sync({ quiet: false, force: true }));
     addEventListener("online", () => sync());
@@ -172,7 +180,8 @@
     get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
     set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
   };
-  let avatarChecked = false; // looked for a server copy this session?
+  const avatarVersionKey = () => `avatarVersion:${Cloud.user()?.id}`;
+  let avatarLastCheck = 0; // when we last compared with the server copy
 
   function renderAvatar() {
     const name = currentOfficer();
@@ -198,17 +207,39 @@
   const dataUrlToBlob = (u) => fetch(u).then((r) => r.blob());
   const blobToDataUrl = (b) => new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(b); });
 
-  async function syncAvatar() {
-    if (!Cloud.user() || !navigator.onLine) return;
+  // Upload a new picture taken on this device, or pull a newer one set on another device.
+  // Returns an error message if the upload failed, otherwise null.
+  async function syncAvatar({ force = false } = {}) {
+    if (!Cloud.user() || !navigator.onLine) return null;
     const data = store.get(avatarKey());
     if (data && store.get(avatarPendingKey())) {
-      try { await Cloud.uploadAvatar(await dataUrlToBlob(data)); store.set(avatarPendingKey(), null); }
-      catch (err) { console.warn("Avatar upload failed", err); }
-    } else if (!data && !avatarChecked) {
-      avatarChecked = true; // e.g. signed in on a new phone: fetch the picture once
-      const blob = await Cloud.downloadAvatar().catch(() => null);
-      if (blob) { store.set(avatarKey(), await blobToDataUrl(blob)); renderAvatar(); }
+      try {
+        await Cloud.uploadAvatar(await dataUrlToBlob(data));
+        store.set(avatarPendingKey(), null);
+        store.set(avatarVersionKey(), await Cloud.avatarVersion().catch(() => null));
+        return null;
+      } catch (err) {
+        console.warn("Avatar upload failed", err);
+        return err.message;
+      }
     }
+    // Compare with the server copy at most every 5 minutes (or when asked).
+    if (!force && Date.now() - avatarLastCheck < FETCH_EVERY_MS) return null;
+    avatarLastCheck = Date.now();
+    try {
+      const version = await Cloud.avatarVersion();
+      if (version && version !== store.get(avatarVersionKey())) {
+        const blob = await Cloud.downloadAvatar();
+        if (blob) {
+          store.set(avatarKey(), await blobToDataUrl(blob));
+          store.set(avatarVersionKey(), version);
+          renderAvatar();
+        }
+      }
+    } catch (err) {
+      console.warn("Avatar check failed", err);
+    }
+    return null;
   }
 
   $("#avatarBtn").addEventListener("click", () => $("#avatarInput").click());
@@ -224,8 +255,8 @@
       store.set(avatarPendingKey(), "1");
       renderAvatar();
       if (navigator.onLine) {
-        await syncAvatar();
-        toast(store.get(avatarPendingKey()) ? "Picture saved · will upload later" : "Profile picture updated");
+        const error = await syncAvatar();
+        toast(error ? `Picture saved on this phone, but upload failed: ${error}` : "Profile picture updated", error ? 6000 : 2500);
       } else {
         toast("Picture saved · uploads when online");
       }
@@ -238,8 +269,9 @@
   });
 
   function showLogin() {
+    FacilityMap.collapse();
     stopGps();
-    avatarChecked = false;
+    avatarLastCheck = 0;
     ["#listView", "#formView", "#detailView", "#backBtn"].forEach((s) => ($(s).hidden = true));
     $("#loginView").hidden = false;
     setHeader("");
@@ -330,13 +362,15 @@
   }
 
   async function showDetail(id) {
+    FacilityMap.collapse();
     const r = await findFacility(id);
     if (!r) return toast("Record not found");
     releaseUrls();
     $("#dName").textContent = r.stationName;
     const badge = $("#dBadge");
     badge.textContent = r.licenseStatus;
-    badge.className = "badge " + licenseClass(r.licenseStatus);
+    badge.className = "badge";
+    badge.style.setProperty("--c", FacilityMap.statusColor(r.licenseStatus));
     const fields = [
       ["Facility type", r.facilityType],
       ["LGA", r.lga],
@@ -582,8 +616,9 @@
   });
 
   // ---------- list ----------
-  const licenseClass = (s) =>
-    /valid/i.test(s) ? "ok" : /renewal/i.test(s) ? "warn" : "bad";
+  // License badge, coloured to match the map markers.
+  const badge = (status) =>
+    `<span class="badge" style="--c:${FacilityMap.statusColor(status)}">${esc(status)}</span>`;
 
   let scope = "all"; // "all" | "mine"
   const LIST_LIMIT = 100;
@@ -631,11 +666,15 @@
         <div class="map-popup">
           <strong>${esc(r.stationName)}</strong>
           <span>${esc(r.facilityType)}${r.lga ? " · " + esc(r.lga) : ""}</span>
-          <span class="badge ${licenseClass(r.licenseStatus)}">${esc(r.licenseStatus)}</span>
+          ${badge(r.licenseStatus)}
           ${r.officer ? `<span class="muted">By ${esc(r.officer)}</span>` : ""}
           <button type="button" class="btn" data-open>View details</button>
         </div>`,
       onOpen: (id) => showDetail(id),
+    });
+
+    Summary.render($("#summary"), list, {
+      caption: filtered ? `${list.length} facilities matching your filters` : `All ${list.length} facilities in the register`,
     });
 
     $("#resultInfo").textContent = filtered
@@ -646,18 +685,17 @@
       ? "No facilities match your search."
       : navigator.onLine ? "No facilities captured yet.<br />Tap <b>+ New facility</b> to start." : "No facilities on this phone yet.<br />Connect to download the database.";
 
-    const typeColor = (t) => C.facilityTypeColors[t] || "#999";
     $("#recordList").innerHTML = list.slice(0, LIST_LIMIT).map((r) => `
       <li>
         <button class="record" data-id="${esc(r.id)}">
-          ${r.photo1 ? `<img src="${url(r.photo1)}" alt="" />` : `<div class="noimg" style="--c:${typeColor(r.facilityType)}"></div>`}
+          ${r.photo1 ? `<img src="${url(r.photo1)}" alt="" />` : `<div class="noimg">${FacilityMap.symbol(r.facilityType, r.licenseStatus, 30)}</div>`}
           <div class="meta">
             <strong>${esc(r.stationName)}</strong>
             <span>${esc(r.facilityType)}${r.lga ? " · " + esc(r.lga) : ""}</span>
             <span>${r.local || r.officerId === me ? "You" : esc(r.officer || "")}${r.createdAt ? " · " + new Date(r.createdAt).toLocaleDateString() : ""}</span>
           </div>
           <div class="right">
-            <span class="badge ${licenseClass(r.licenseStatus)}">${esc(r.licenseStatus)}</span>
+            ${badge(r.licenseStatus)}
             ${marker(r)}
           </div>
         </button>
@@ -765,6 +803,7 @@
   navigator.storage?.persist?.();
 
   FacilityMap.init($("#map"), $("#mapLegend"));
+  Summary.initTooltip($("#summary"));
   showList();
   sync();
 })();

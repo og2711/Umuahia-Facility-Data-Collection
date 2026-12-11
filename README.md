@@ -31,15 +31,24 @@ Open http://localhost:8080.
 
 ## Home-screen map
 
-The home screen shows **every facility in the database**, from all officers, on a map of Abia State. Markers are coloured by facility type, with a count per type. The map can't be panned outside the state, and everything outside the state boundary is greyed out. Saving a point outside Abia asks the officer to confirm.
+The home screen shows **every facility in the database**, from all officers, on a map of Abia State. Each marker's colour shows the license status and its shape shows the facility type, with counts for both in the legend. The map can't be panned outside the state, and everything outside the state boundary is greyed out. Saving a point outside Abia asks the officer to confirm.
 
 - **Search** looks through every facility in the database by name, LGA, address, license no., officer, type and status. All words must match, e.g. `aba expired`. The type filter and the **All facilities / My records** toggle narrow it further, and the map follows the same filters.
 - The database is downloaded to the phone after sign-in, after each upload, every 5 minutes while the app is open, and on **Sync now**. Search and the map therefore also work offline, using the last download.
 - Tap a marker or a list item to see full details and photos. Photos of other officers' records load when online. **Edit record** appears only on your own records captured on this phone. **Directions** opens Google Maps.
 - The Abia boundary comes from [geoBoundaries](https://www.geoboundaries.org) (GRID3, CC BY 4.0) and is saved in `js/abia-boundary.js`.
-- The ⤢ button zooms back out to the whole state.
+- The ⤢ button zooms back out to the whole state. The expand button opens the map full-screen; close it with ✕, the phone's Back button or Esc.
 
-- Marker colours are set in `facilityTypeColors` in `js/config.js`.
+## Summary
+
+The bottom of the home screen summarises whatever the list and map are showing, so it follows the search, type filter and All/My records toggle:
+
+- Headline counts: total facilities, licensed, illegal and abandoned (with % of total)
+- Bars by license status and by facility type
+- A bar per LGA, split by license status (tap or hover a segment for its numbers)
+- A facility type × license status table with exact counts and totals
+
+- **Colour = license status**, **shape = facility type** (circle, square, triangle, diamond, star). Change them in `licenseStatusColors` and `facilityTypeShapes` in `js/config.js`. Statuses without a colour show in grey.
 - Base map tiles come from OpenStreetMap. Areas an officer has already viewed are cached, so they still show offline (up to about 3,000 tiles); markers always show, even without tiles.
 - OpenStreetMap's free tiles are fine for a small team. For heavy use, switch the tile URL in `js/map.js` to a provider such as MapTiler or Stadia Maps (free tiers available).
 
@@ -79,6 +88,9 @@ When `js/supabase-config.js` has a URL and key, the app requires officers to sig
 
 - `002_shared_read.sql`: all signed-in officers can view every facility (shared map and search)
 - `003_avatars.sql`: profile pictures (private `avatars` bucket; each officer can only replace their own picture)
+- `004_industrial_facility.sql`: allows the "Industrial Facility" type
+
+If you add or rename a facility type in `js/config.js`, update the `facility_type` check in the database the same way, or records of that type will fail to upload.
 
 ### Adding officers
 

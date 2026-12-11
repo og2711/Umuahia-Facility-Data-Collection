@@ -88,6 +88,30 @@
     <ul id="recordList" class="record-list"></ul>
     <p id="emptyState" class="empty">No facilities captured yet.<br />Tap <b>+ New facility</b> to start.</p>
 
+    <section id="summary" class="card summary" aria-labelledby="sumTitle">
+      <div class="summary-head">
+        <h2 id="sumTitle">Summary</h2>
+        <span id="sumCaption" class="hint"></span>
+      </div>
+      <p id="sumEmpty" class="hint">No facilities to summarise.</p>
+      <div id="sumBody">
+        <div id="sumTiles" class="tiles"></div>
+
+        <h3>Facilities by license status</h3>
+        <div id="sumStatus" class="hbars"></div>
+
+        <h3>Facilities by type</h3>
+        <div id="sumType" class="hbars"></div>
+
+        <h3>Facilities by LGA and license status</h3>
+        <div id="sumLgaLegend" class="legend-group sum-legend"></div>
+        <div id="sumLga" class="lga-bars"></div>
+
+        <h3>Facility type by license status</h3>
+        <div class="table-wrap"><table id="sumMatrix" class="matrix"></table></div>
+      </div>
+    </section>
+
     <section class="card export">
       <h2>Export data</h2>
       <p id="exportHint" class="hint">Records upload automatically when online. Export is a backup copy of your records on this device.</p>
@@ -213,6 +237,7 @@
   <script src="js/db.js"></script>
   <script src="js/abia-boundary.js"></script>
   <script src="js/map.js"></script>
+  <script src="js/summary.js"></script>
   <script src="js/cloud.js"></script>
   <script src="js/zip.js"></script>
   <script src="js/app.js"></script>
