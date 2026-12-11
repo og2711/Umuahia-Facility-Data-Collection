@@ -270,6 +270,7 @@
 
   function showLogin() {
     FacilityMap.collapse();
+    closeLightbox();
     stopGps();
     avatarLastCheck = 0;
     ["#listView", "#formView", "#detailView", "#backBtn"].forEach((s) => ($(s).hidden = true));
@@ -300,12 +301,32 @@
     $("#backBtn").hidden = true;
     setHeader("Abia State Asset Register", true);
     renderAvatar();
+    checkDraft();
+    backfillThumbs();
     renderList();
     scrollTo(0, 0);
   }
 
-  async function showForm(id = null) {
+  // Put saved values (a record or a draft) into the form.
+  function fillForm(v) {
+    const form = $("#recordForm");
+    form.elements.facilityType.value = v.facilityType || "";
+    form.elements.licenseStatus.value = v.licenseStatus || "";
+    $("#stationName").value = v.stationName || "";
+    $("#lga").value = v.lga || "";
+    $("#address").value = v.address || "";
+    $("#lat").value = v.lat ?? "";
+    $("#lng").value = v.lng ?? "";
+    $("#licenseNo").value = v.licenseNo || "";
+    $("#licenseExpiry").value = v.licenseExpiry || "";
+    $("#remarks").value = v.remarks || "";
+    $("#accuracy").textContent = v.accuracy != null ? `±${Math.round(v.accuracy)} m` : (v.lat != null && v.lat !== "" ? "manual entry" : "—");
+    document.querySelectorAll(".photo-slot").forEach((slot, i) => setSlotPreview(slot, photos[i]));
+  }
+
+  async function showForm(id = null, draft = null) {
     if (!Cloud.user()) return showLogin();
+    if (draft) id = draft.editingId || null;
     editingId = id;
     photos = [null, null];
     photoChanged = [false, false];
@@ -317,23 +338,17 @@
     $("#accuracy").textContent = "—";
     document.querySelectorAll(".photo-slot").forEach((slot) => setSlotPreview(slot, null));
 
-    if (id) {
+    if (draft) {
+      gps = draft.gps || gps;
+      photos = draft.photos || [null, null];
+      photoChanged = draft.photoChanged || [false, false];
+      fillForm({ ...draft.values, accuracy: gps.accuracy });
+    } else if (id) {
       const r = await DB.get(id);
       if (!r) return showList();
-      form.elements.facilityType.value = r.facilityType;
-      form.elements.licenseStatus.value = r.licenseStatus;
-      $("#stationName").value = r.stationName || "";
-      $("#lga").value = r.lga || "";
-      $("#address").value = r.address || "";
-      $("#lat").value = r.lat ?? "";
-      $("#lng").value = r.lng ?? "";
-      $("#licenseNo").value = r.licenseNo || "";
-      $("#licenseExpiry").value = r.licenseExpiry || "";
-      $("#remarks").value = r.remarks || "";
       gps = { lat: r.lat, lng: r.lng, accuracy: r.accuracy, capturedAt: r.gpsCapturedAt };
-      $("#accuracy").textContent = r.accuracy != null ? `±${Math.round(r.accuracy)} m` : "manual entry";
       photos = [r.photo1 || null, r.photo2 || null];
-      document.querySelectorAll(".photo-slot").forEach((slot, i) => setSlotPreview(slot, photos[i]));
+      fillForm(r);
     }
 
     // Officers can't delete records that are already on the server (audit trail).
@@ -347,10 +362,152 @@
     scrollTo(0, 0);
   }
 
-  $("#newBtn").addEventListener("click", () => showForm());
+  $("#newBtn").addEventListener("click", async () => {
+    const d = await DB.draftGet(draftKey()).catch(() => null);
+    if (d && !d.editingId) { toast("Continuing your unfinished facility"); return showForm(null, d); }
+    showForm();
+  });
+
+  // ---------- drafts: the form survives the app being closed ----------
+  // Android can close the app to free memory while the camera is open; the form is saved
+  // to the phone as it's filled in and comes back when the app reopens.
+  const draftKey = () => `draft:${Cloud.user()?.id}`;
+  let draftTimer;
+  function formValues() {
+    const f = $("#recordForm").elements;
+    return {
+      facilityType: f.facilityType.value, licenseStatus: f.licenseStatus.value,
+      stationName: $("#stationName").value, lga: $("#lga").value, address: $("#address").value,
+      lat: $("#lat").value, lng: $("#lng").value, licenseNo: $("#licenseNo").value,
+      licenseExpiry: $("#licenseExpiry").value, remarks: $("#remarks").value,
+    };
+  }
+  async function saveDraftNow() {
+    clearTimeout(draftTimer);
+    if ($("#formView").hidden || !Cloud.user()) return;
+    const values = formValues();
+    const hasContent = photos.some(Boolean) || Object.entries(values).some(([k, v]) => v && k !== "lga");
+    if (!hasContent) return;
+    await DB.draftPut({ key: draftKey(), editingId, values, gps, photos, photoChanged, savedAt: Date.now() }).catch(() => {});
+  }
+  const saveDraftSoon = () => { clearTimeout(draftTimer); draftTimer = setTimeout(saveDraftNow, 400); };
+  async function clearDraft() {
+    clearTimeout(draftTimer);
+    await DB.draftDelete(draftKey()).catch(() => {});
+  }
+  $("#recordForm").addEventListener("input", saveDraftSoon);
+  $("#recordForm").addEventListener("change", saveDraftSoon);
+  // Opening the camera sends the app to the background: save immediately.
+  document.addEventListener("visibilitychange", () => { if (document.hidden) saveDraftNow(); });
+  addEventListener("pagehide", () => saveDraftNow());
+
+  // Records saved before thumbnails existed: make theirs once, one at a time, in the background.
+  let backfilling = false;
+  async function backfillThumbs() {
+    if (backfilling) return;
+    backfilling = true;
+    let made = 0;
+    try {
+      for (const r of await DB.all()) {
+        if (r.thumb1 || !r.photo1) continue;
+        const thumb1 = await makeThumb(r.photo1).catch(() => null);
+        const latest = await DB.get(r.id);
+        if (thumb1 && latest) { await DB.put({ ...latest, thumb1 }); made++; }
+      }
+    } finally {
+      backfilling = false;
+    }
+    if (made && !$("#listView").hidden) renderList();
+  }
+
+  let draftChecked = false;
+  async function checkDraft() {
+    const d = Cloud.user() ? await DB.draftGet(draftKey()).catch(() => null) : null;
+    $("#draftBanner").hidden = !d;
+    if (!d) return;
+    $("#draftName").textContent = `${d.values?.stationName || "Untitled"}${d.editingId ? " (edit)" : ""} · saved ${timeAgo(new Date(d.savedAt).toISOString())}`;
+    // First open after the app was closed mid-form: go straight back to it.
+    if (!draftChecked && Date.now() - d.savedAt < 30 * 60 * 1000) {
+      draftChecked = true;
+      toast("Restored your unfinished facility");
+      showForm(null, d);
+    }
+    draftChecked = true;
+  }
+  $("#draftContinue").addEventListener("click", async () => {
+    const d = await DB.draftGet(draftKey()).catch(() => null);
+    if (d) showForm(null, d); else checkDraft();
+  });
+  $("#draftDiscard").addEventListener("click", async () => {
+    if (!confirm("Discard the unfinished facility?")) return;
+    await clearDraft();
+    checkDraft();
+  });
   $("#backBtn").addEventListener("click", () => {
-    if (!$("#formView").hidden && !confirm("Leave this form? Unsaved changes will be lost.")) return;
+    if (!$("#formView").hidden) {
+      if (!confirm("Leave this form? Unsaved changes will be lost.")) return;
+      clearDraft();
+    }
     showList();
+  });
+
+  // ---------- full-screen photo viewer ----------
+  const lb = { srcs: [], captions: [], i: 0, open: false };
+  function lbShow() {
+    $("#lbImg").src = lb.srcs[lb.i];
+    $("#lbStage").classList.remove("zoomed");
+    const many = lb.srcs.length > 1;
+    $("#lbPrev").hidden = $("#lbNext").hidden = !many;
+    $("#lbCaption").textContent = `${lb.captions[lb.i] || `Photo ${lb.i + 1}`}${many ? ` · ${lb.i + 1} of ${lb.srcs.length}` : ""} · tap to zoom`;
+  }
+  function openLightbox(srcs, index = 0, captions = []) {
+    if (!srcs.length) return;
+    Object.assign(lb, { srcs, captions, i: Math.max(0, index) });
+    lbShow();
+    $("#lightbox").hidden = false;
+    document.body.classList.add("lb-open");
+    if (!lb.open) history.pushState({ lightbox: true }, ""); // phone Back closes it
+    lb.open = true;
+  }
+  function closeLightbox(fromHistory = false) {
+    if (!lb.open) return;
+    lb.open = false;
+    $("#lightbox").hidden = true;
+    $("#lbImg").removeAttribute("src");
+    document.body.classList.remove("lb-open");
+    if (!fromHistory && history.state?.lightbox) history.back();
+  }
+  const lbStep = (d) => { lb.i = (lb.i + d + lb.srcs.length) % lb.srcs.length; lbShow(); };
+  $("#lbClose").addEventListener("click", () => closeLightbox());
+  $("#lbPrev").addEventListener("click", () => lbStep(-1));
+  $("#lbNext").addEventListener("click", () => lbStep(1));
+  // Tap the photo: toggle between fit-to-screen and full size (scroll to look around).
+  $("#lbImg").addEventListener("click", (e) => { e.stopPropagation(); $("#lbStage").classList.toggle("zoomed"); });
+  // Tap the dark background: close.
+  $("#lbStage").addEventListener("click", (e) => { if (e.target === e.currentTarget && !e.currentTarget.classList.contains("zoomed")) closeLightbox(); });
+  addEventListener("popstate", () => closeLightbox(true));
+  addEventListener("keydown", (e) => {
+    if (!lb.open) return;
+    if (e.key === "Escape") closeLightbox();
+    if (e.key === "ArrowLeft") lbStep(-1);
+    if (e.key === "ArrowRight") lbStep(1);
+  });
+  // Swipe left/right between photos (when not zoomed).
+  let touchX = null;
+  $("#lbStage").addEventListener("touchstart", (e) => { touchX = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+  $("#lbStage").addEventListener("touchend", (e) => {
+    if (touchX == null || $("#lbStage").classList.contains("zoomed") || lb.srcs.length < 2) return;
+    const dx = e.changedTouches[0].clientX - touchX;
+    if (Math.abs(dx) > 50) lbStep(dx < 0 ? 1 : -1);
+    touchX = null;
+  });
+
+  // Saved record: tap a photo on the details page.
+  $("#dPhotos").addEventListener("click", (e) => {
+    const img = e.target.closest("img");
+    if (!img) return;
+    const imgs = [...$("#dPhotos").querySelectorAll("img")];
+    openLightbox(imgs.map((im) => im.src), imgs.indexOf(img), [`${$("#dName").textContent} · Photo 1`, `${$("#dName").textContent} · Photo 2`]);
   });
 
   // ---------- detail view (any facility in the database) ----------
@@ -363,6 +520,7 @@
 
   async function showDetail(id) {
     FacilityMap.collapse();
+    closeLightbox();
     const r = await findFacility(id);
     if (!r) return toast("Record not found");
     releaseUrls();
@@ -393,7 +551,7 @@
     const note = $("#dPhotoNote");
     note.textContent = "";
     if (r.photo1 || r.photo2) {
-      box.innerHTML = [r.photo1, r.photo2].filter(Boolean).map((b) => `<img src="${url(b)}" alt="Facility photo" />`).join("");
+      box.innerHTML = [r.photo1, r.photo2].filter(Boolean).map((b) => `<img src="${url(b)}" alt="Facility photo (tap to enlarge)" />`).join("");
     } else if (!navigator.onLine) {
       box.innerHTML = "";
       note.textContent = "Photos load when you're online.";
@@ -402,7 +560,7 @@
       note.textContent = "Loading photos…";
       Cloud.photoUrls([r.photo1Path, r.photo2Path]).then((urls) => {
         if ($("#detailView").hidden) return;
-        box.innerHTML = [r.photo1Path, r.photo2Path].filter((p) => urls[p]).map((p) => `<img src="${esc(urls[p])}" alt="Facility photo" />`).join("");
+        box.innerHTML = [r.photo1Path, r.photo2Path].filter((p) => urls[p]).map((p) => `<img src="${esc(urls[p])}" alt="Facility photo (tap to enlarge)" />`).join("");
         note.textContent = box.innerHTML ? "" : "No photos available.";
       }).catch((err) => { note.textContent = "Could not load photos: " + err.message; });
     }
@@ -448,6 +606,7 @@
           $("#lng").value = best.lng;
           $("#accuracy").textContent = `±${Math.round(accuracy)} m`;
           $("#gpsStatus").textContent = `Improving fix… ±${Math.round(accuracy)} m`;
+          saveDraftSoon();
         }
         if (accuracy <= C.gpsTargetAccuracy) finish();
       },
@@ -477,31 +636,80 @@
   // ---------- photos ----------
   function setSlotPreview(slot, blob) {
     const img = slot.querySelector("img");
-    const label = slot.querySelector(".btn span");
+    slot.querySelector("[data-camera-label]").textContent = blob ? "Retake" : "Camera";
     if (blob) {
       img.src = url(blob);
       img.hidden = false;
-      label.textContent = "Retake";
       slot.classList.add("filled");
     } else {
       img.removeAttribute("src");
       img.hidden = true;
-      label.textContent = "Take photo";
       slot.classList.remove("filled");
     }
   }
 
-  async function compress(file) {
-    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => null);
-    let src = bitmap;
-    if (!src) {
-      src = await new Promise((res, rej) => {
-        const im = new Image();
-        im.onload = () => res(im);
-        im.onerror = rej;
-        im.src = URL.createObjectURL(file);
-      });
+  // Pixel size of a JPEG or PNG from its header, without decoding the image.
+  async function imageSize(file) {
+    const buf = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
+    const dv = new DataView(buf.buffer);
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf.length > 24) return { w: dv.getUint32(16), h: dv.getUint32(20) }; // PNG
+    if (buf[0] !== 0xff || buf[1] !== 0xd8) return null; // not a JPEG
+    let i = 2;
+    while (i + 9 < buf.length) {
+      if (buf[i] !== 0xff) { i++; continue; }
+      const m = buf[i + 1];
+      if (m === 0xff) { i++; continue; }
+      if (m === 0x01 || (m >= 0xd0 && m <= 0xd8)) { i += 2; continue; }
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+        return { h: dv.getUint16(i + 5), w: dv.getUint16(i + 7) }; // start-of-frame
+      }
+      i += 2 + dv.getUint16(i + 2);
     }
+    return null;
+  }
+
+  // Decode an image already shrunk to about `maxEdge`, instead of at full camera resolution.
+  // A 50 MP photo decoded at full size needs ~200 MB, enough for Android to kill the app.
+  // Only resizeWidth is given, so the aspect ratio is kept however the browser applies EXIF rotation;
+  // the canvas step below trims anything still over the limit.
+  async function decodeSmall(file, maxEdge) {
+    const size = await imageSize(file).catch(() => null);
+    const opts = { imageOrientation: "from-image" };
+    if (size) {
+      const s = Math.min(1, maxEdge / Math.max(size.w, size.h));
+      if (s < 1) Object.assign(opts, { resizeWidth: Math.max(1, Math.round(size.w * s)), resizeQuality: "high" });
+    }
+    let bmp = await createImageBitmap(file, opts).catch(() => null);
+    if (!bmp && opts.resizeWidth) bmp = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => null);
+    if (bmp) return bmp;
+    // Last resort for browsers without createImageBitmap support for this file.
+    const u = URL.createObjectURL(file);
+    try {
+      return await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = u; });
+    } finally {
+      URL.revokeObjectURL(u);
+    }
+  }
+
+  // Small JPEG for list thumbnails, so the list never holds full photos in memory.
+  async function makeThumb(blob, edge = 200) {
+    if (!blob) return null;
+    const src = await decodeSmall(blob, edge);
+    const s = Math.min(1, edge / Math.max(src.width, src.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(src.width * s);
+    c.height = Math.round(src.height * s);
+    c.getContext("2d").drawImage(src, 0, 0, c.width, c.height);
+    src.close?.();
+    const out = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.7));
+    c.width = c.height = 0; // release the canvas memory now
+    return out;
+  }
+
+  // source: "camera" (taken now, here) or "gallery" (picked from the phone; may be older/elsewhere).
+  async function compress(file, source = "camera") {
+    const src = await decodeSmall(file, C.photoMaxEdge);
+    const bitmap = src.close ? src : null;
     const w = src.width, h = src.height;
     const scale = Math.min(1, C.photoMaxEdge / Math.max(w, h));
     const canvas = document.createElement("canvas");
@@ -511,8 +719,12 @@
     ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
 
     // Burn a small timestamp + coordinates into the photo as field evidence.
+    // Gallery photos are labelled as such, with the file's own date, since they may not have
+    // been taken at this place or time.
     const lat = $("#lat").value, lng = $("#lng").value;
-    const text = `${new Date().toLocaleString()}${lat && lng ? `  ${lat}, ${lng}` : ""}`;
+    const text = source === "gallery"
+      ? `Gallery · file date ${new Date(file.lastModified || Date.now()).toLocaleString()}`
+      : `${new Date().toLocaleString()}${lat && lng ? `  ${lat}, ${lng}` : ""}`;
     const fs = Math.max(14, Math.round(canvas.width / 45));
     ctx.font = `${fs}px sans-serif`;
     const pad = fs * 0.5;
@@ -523,23 +735,33 @@
     ctx.fillText(text, pad, canvas.height - pad - fs * 0.15);
 
     bitmap?.close?.();
-    return new Promise((res) => canvas.toBlob(res, "image/jpeg", C.photoQuality));
+    const out = await new Promise((res) => canvas.toBlob(res, "image/jpeg", C.photoQuality));
+    canvas.width = canvas.height = 0; // release the canvas memory now
+    return out;
   }
 
   document.querySelectorAll(".photo-slot").forEach((slot) => {
     const i = +slot.dataset.slot;
-    slot.querySelector("input[type=file]").addEventListener("change", async (e) => {
+    slot.querySelectorAll("input[type=file]").forEach((input) => input.addEventListener("change", async (e) => {
       const file = e.target.files[0];
       e.target.value = "";
       if (!file) return;
       try {
-        photos[i] = await compress(file);
+        photos[i] = await compress(file, input.dataset.source);
         photoChanged[i] = true;
         setSlotPreview(slot, photos[i]);
+        saveDraftNow();
       } catch (err) {
         console.error(err);
-        toast("Could not read that photo. Try again.");
+        toast(/heic|heif/i.test(file.type + file.name)
+          ? "This phone saved the photo as HEIC, which can't be read here. Use Camera, or set the camera to save JPEG."
+          : "Could not read that photo. Try again.", 5000);
       }
+    }));
+    // Tap the preview to see it full size.
+    slot.querySelector("img").addEventListener("click", () => {
+      const imgs = [...document.querySelectorAll(".photo-slot img")].filter((im) => !im.hidden && im.src);
+      openLightbox(imgs.map((im) => im.src), imgs.indexOf(slot.querySelector("img")), ["Photo 1", "Photo 2"]);
     });
   });
 
@@ -596,9 +818,11 @@
       // Each photo gets a version id; unchanged photos aren't re-uploaded on the next sync.
       photoIds: [0, 1].map((i) => (photoChanged[i] || !existing?.photoIds?.[i] ? uid() : existing.photoIds[i])),
       photosUploaded: [0, 1].map((i) => Boolean(!photoChanged[i] && existing?.photoIds?.[i] && existing.photosUploaded?.[i])),
+      thumb1: !photoChanged[0] && existing?.thumb1 ? existing.thumb1 : await makeThumb(photos[0]).catch(() => null),
     };
     try {
       await DB.put(rec);
+      await clearDraft();
       toast(navigator.onLine ? "Saved · uploading…" : "Saved on this phone · uploads when online");
       showList();
       sync();
@@ -611,6 +835,7 @@
   $("#deleteBtn").addEventListener("click", async () => {
     if (!editingId || !confirm("Delete this record permanently from this device?")) return;
     await DB.remove(editingId);
+    await clearDraft();
     toast("Deleted");
     showList();
   });
@@ -688,7 +913,7 @@
     $("#recordList").innerHTML = list.slice(0, LIST_LIMIT).map((r) => `
       <li>
         <button class="record" data-id="${esc(r.id)}">
-          ${r.photo1 ? `<img src="${url(r.photo1)}" alt="" />` : `<div class="noimg">${FacilityMap.symbol(r.facilityType, r.licenseStatus, 30)}</div>`}
+          ${r.thumb1 || r.photo1 ? `<img src="${url(r.thumb1 || r.photo1)}" alt="" loading="lazy" />` : `<div class="noimg">${FacilityMap.symbol(r.facilityType, r.licenseStatus, 30)}</div>`}
           <div class="meta">
             <strong>${esc(r.stationName)}</strong>
             <span>${esc(r.facilityType)}${r.lga ? " · " + esc(r.lga) : ""}</span>
