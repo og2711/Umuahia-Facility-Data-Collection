@@ -3,8 +3,62 @@ window.FacilityMap = (() => {
   const C = window.APP_CONFIG;
   const ABIA = window.ABIA_BOUNDARY || [];
   let map, layer, legendEl, abiaBounds, lastFitKey = "";
+  let card, expandBtn, expanded = false;
 
-  const color = (type) => C.facilityTypeColors[type] || "#555";
+  const ICON_EXPAND = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const ICON_CLOSE = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+
+  // Full-screen map. Uses a CSS overlay (works on iPhone, where element fullscreen doesn't),
+  // and a history entry so the phone's Back button closes it.
+  function setExpanded(on, fromHistory = false) {
+    if (!card || on === expanded) return;
+    expanded = on;
+    card.classList.toggle("expanded", on);
+    document.body.classList.toggle("map-open", on);
+    expandBtn.innerHTML = on ? ICON_CLOSE : ICON_EXPAND;
+    expandBtn.title = on ? "Close full-screen map" : "Expand map";
+    expandBtn.setAttribute("aria-label", expandBtn.title);
+    if (on && !fromHistory) history.pushState({ mapExpanded: true }, "");
+    if (!on && !fromHistory && history.state?.mapExpanded) history.back();
+    setTimeout(() => {
+      map.invalidateSize();
+      // Re-fit to the new size: the whole state, or the filtered results.
+      const b = layer.getBounds();
+      if (lastFitKey !== "all" && b.isValid()) map.fitBounds(b, { padding: [28, 28], maxZoom: 15 });
+      else map.fitBounds(abiaBounds);
+    }, 60);
+  }
+  addEventListener("popstate", () => { if (expanded) setExpanded(false, true); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && expanded) setExpanded(false); });
+
+  // ---------- symbols: shape = facility type, colour = license status ----------
+  const UNKNOWN_COLOR = "#9ca3af";
+  const statusColor = (status) => C.licenseStatusColors?.[status] || UNKNOWN_COLOR;
+  const typeShape = (type) => C.facilityTypeShapes?.[type] || "circle";
+
+  const star = (() => {
+    const pts = [];
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? 4.2 : 9.2, a = -Math.PI / 2 + (i * Math.PI) / 5;
+      pts.push(`${(10 + r * Math.cos(a)).toFixed(2)},${(10.6 + r * Math.sin(a)).toFixed(2)}`);
+    }
+    return pts.join(" ");
+  })();
+  const SHAPES = {
+    circle: (a) => `<circle cx="10" cy="10" r="7.6" ${a}/>`,
+    square: (a) => `<rect x="2.8" y="2.8" width="14.4" height="14.4" rx="1.5" ${a}/>`,
+    triangle: (a) => `<polygon points="10,1.6 18.6,17.4 1.4,17.4" stroke-linejoin="round" ${a}/>`,
+    diamond: (a) => `<polygon points="10,1.2 18.8,10 10,18.8 1.2,10" stroke-linejoin="round" ${a}/>`,
+    star: (a) => `<polygon points="${star}" stroke-linejoin="round" ${a}/>`,
+  };
+
+  // Inline SVG symbol, reused by the map, legend and list.
+  function symbol(type, status, size = 20, { shape, color } = {}) {
+    const draw = SHAPES[shape || typeShape(type)] || SHAPES.circle;
+    const fill = color || statusColor(status);
+    return `<svg class="sym" width="${size}" height="${size}" viewBox="0 0 20 20" aria-hidden="true">` +
+      draw(`fill="${fill}" stroke="#fff" stroke-width="1.8"`) + `</svg>`;
+  }
 
   // Ray-casting point-in-polygon against the Abia boundary.
   function inAbia(lat, lng) {
@@ -23,6 +77,7 @@ window.FacilityMap = (() => {
       return;
     }
     legendEl = legend;
+    card = el.closest(".map-card");
     abiaBounds = L.latLngBounds(ABIA);
     map = L.map(el, {
       maxBounds: abiaBounds.pad(0.08),   // can't pan away from Abia
@@ -43,7 +98,7 @@ window.FacilityMap = (() => {
     }
     layer = L.featureGroup().addTo(map);
     map.fitBounds(abiaBounds);
-    map.setMinZoom(Math.max(8, map.getBoundsZoom(abiaBounds.pad(0.08)) - 0));
+    map.setMinZoom(8);
 
     const Fit = L.Control.extend({
       options: { position: "topright" },
@@ -57,6 +112,20 @@ window.FacilityMap = (() => {
       },
     });
     map.addControl(new Fit());
+
+    const Expand = L.Control.extend({
+      options: { position: "topright" },
+      onAdd() {
+        expandBtn = L.DomUtil.create("button", "map-fit map-expand");
+        expandBtn.type = "button";
+        expandBtn.innerHTML = ICON_EXPAND;
+        expandBtn.title = "Expand map";
+        expandBtn.setAttribute("aria-label", "Expand map");
+        L.DomEvent.on(expandBtn, "click", (e) => { L.DomEvent.stop(e); setExpanded(!expanded); });
+        return expandBtn;
+      },
+    });
+    map.addControl(new Expand());
   }
 
   // records: already filtered list; popupHtml(r) builds popup content; onOpen(id) opens a record.
@@ -64,16 +133,23 @@ window.FacilityMap = (() => {
     if (!map) return;
     map.invalidateSize();
     layer.clearLayers();
-    const counts = {};
+    const counts = { type: {}, status: {} };
     for (const r of records) {
       if (!Number.isFinite(r.lat) || !Number.isFinite(r.lng)) continue;
-      counts[r.facilityType] = (counts[r.facilityType] || 0) + 1;
-      const m = L.circleMarker([r.lat, r.lng], {
-        radius: 7, weight: 1.5, color: "#fff", fillColor: color(r.facilityType), fillOpacity: 0.95,
+      counts.type[r.facilityType] = (counts.type[r.facilityType] || 0) + 1;
+      counts.status[r.licenseStatus] = (counts.status[r.licenseStatus] || 0) + 1;
+      const m = L.marker([r.lat, r.lng], {
+        icon: L.divIcon({
+          className: "fac-marker",
+          html: symbol(r.facilityType, r.licenseStatus, 22),
+          iconSize: [22, 22], iconAnchor: [11, 11], popupAnchor: [0, -10],
+        }),
+        title: r.stationName,
+        riseOnHover: true,
       });
       m.bindPopup(() => popupHtml(r), { maxWidth: 240 });
       m.on("popupopen", (e) => {
-        e.popup.getElement()?.querySelector("[data-open]")?.addEventListener("click", () => onOpen(r.id));
+        e.popup.getElement()?.querySelector("[data-open]")?.addEventListener("click", () => { setExpanded(false); onOpen(r.id); });
       });
       m.addTo(layer);
     }
@@ -88,10 +164,21 @@ window.FacilityMap = (() => {
     }
 
     if (legendEl) {
-      legendEl.innerHTML = C.facilityTypes.map((t) => `
-        <span class="legend-item"><i style="background:${color(t)}"></i>${t} <b>${counts[t] || 0}</b></span>`).join("");
+      const others = Object.keys(counts.status).filter((s) => !C.licenseStatusColors?.[s]);
+      const otherCount = others.reduce((n, s) => n + counts.status[s], 0);
+      const statusItems = C.licenseStatuses.map((s) => [s, statusColor(s), counts.status[s] || 0]);
+      if (otherCount) statusItems.push(["Other status", UNKNOWN_COLOR, otherCount]);
+      legendEl.innerHTML = `
+        <div class="legend-group"><span class="legend-title">License status (colour)</span>
+          ${statusItems.map(([s, c, n]) => `
+            <span class="legend-item">${symbol(null, null, 14, { shape: "circle", color: c })}${s} <b>${n}</b></span>`).join("")}
+        </div>
+        <div class="legend-group"><span class="legend-title">Facility type (shape)</span>
+          ${C.facilityTypes.map((t) => `
+            <span class="legend-item">${symbol(t, null, 14, { color: "#6b7280" })}${t} <b>${counts.type[t] || 0}</b></span>`).join("")}
+        </div>`;
     }
   }
 
-  return { init, update, inAbia, refresh: () => map?.invalidateSize() };
+  return { init, update, inAbia, symbol, statusColor, collapse: () => setExpanded(false), refresh: () => map?.invalidateSize() };
 })();

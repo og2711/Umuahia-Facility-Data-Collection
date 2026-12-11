@@ -21,7 +21,7 @@ window.Cloud = (() => {
     try { p ? localStorage.setItem(PROFILE_KEY, JSON.stringify(p)) : localStorage.removeItem(PROFILE_KEY); } catch {}
   }
 
-  function init({ onSignedOut } = {}) {
+  function init({ onSignedOut, onSessionRestored } = {}) {
     if (!enabled) return;
     client = window.supabase.createClient(cfg.url, cfg.anonKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
@@ -32,6 +32,8 @@ window.Cloud = (() => {
         cacheProfile(null);
         onSignedOut?.();
       }
+      // A token renewed after being offline: upload anything waiting straight away.
+      if (event === "TOKEN_REFRESHED") onSessionRestored?.();
     });
   }
 
@@ -56,6 +58,16 @@ window.Cloud = (() => {
   async function signOut() {
     cacheProfile(null);
     await client.auth.signOut({ scope: "local" });
+  }
+
+  // A usable session. After a long time offline the stored token may have expired and its
+  // automatic renewal may still be in flight when the network returns, so try renewing once.
+  async function liveSession() {
+    const { data } = await client.auth.getSession();
+    if (data?.session) return data.session;
+    if (!cachedProfile()) return null;
+    const res = await client.auth.refreshSession().catch(() => null);
+    return res?.data?.session || null;
   }
 
   // ---------- sync ----------
@@ -114,7 +126,7 @@ window.Cloud = (() => {
   async function runSync() {
     const user = cachedProfile();
     if (!enabled || !user || !navigator.onLine) return { synced: 0, failed: 0, skipped: true };
-    const { data: { session } } = await client.auth.getSession();
+    const session = await liveSession();
     if (!session) return { synced: 0, failed: 0, skipped: true };
 
     state = { ...state, syncing: true, lastError: null };
@@ -147,9 +159,15 @@ window.Cloud = (() => {
     return { synced, failed };
   }
 
-  // Coalesce concurrent calls into one run.
+  // Coalesce concurrent calls into one run; a call that arrives mid-run triggers one more run after it
+  // (e.g. the token was renewed while the previous attempt was still waiting for a session).
+  let rerun = false;
   function syncAll() {
-    if (!syncing) syncing = runSync().finally(() => { syncing = null; });
+    if (syncing) { rerun = true; return syncing; }
+    syncing = runSync().finally(() => {
+      syncing = null;
+      if (rerun) { rerun = false; syncAll(); }
+    });
     return syncing;
   }
 
@@ -182,7 +200,7 @@ window.Cloud = (() => {
   let fetching = null;
   async function runFetch() {
     if (!enabled || !cachedProfile() || !navigator.onLine) return { skipped: true };
-    const { data: { session } } = await client.auth.getSession();
+    const session = await liveSession();
     if (!session) return { skipped: true };
     const PAGE = 1000;
     const rows = [];
@@ -218,13 +236,22 @@ window.Cloud = (() => {
 
   async function uploadAvatar(blob) {
     const { error } = await client.storage.from("avatars")
-      .upload(avatarPath(), blob, { upsert: true, contentType: "image/jpeg", cacheControl: "60" });
+      .upload(avatarPath(), blob, { upsert: true, contentType: "image/jpeg", cacheControl: "0" });
     if (error) throw new Error(error.message);
+  }
+
+  // Version stamp of the server copy (its last-modified time), or null if there's no picture yet.
+  async function avatarVersion() {
+    const { data, error } = await client.storage.from("avatars")
+      .list(cachedProfile()?.id, { search: "avatar.jpg", limit: 1 });
+    if (error) throw new Error(error.message);
+    const f = data?.find((x) => x.name === "avatar.jpg");
+    return f ? f.updated_at || f.created_at || "exists" : null;
   }
 
   // Returns a Blob, or null if the user has no picture yet.
   async function downloadAvatar() {
-    const { data, error } = await client.storage.from("avatars").download(avatarPath());
+    const { data, error } = await client.storage.from("avatars").download(avatarPath(), { cacheNonce: Date.now() });
     if (error) return null;
     return data;
   }
@@ -235,6 +262,7 @@ window.Cloud = (() => {
     photoUrls,
     uploadAvatar,
     downloadAvatar,
+    avatarVersion,
     init,
     signIn,
     signOut,

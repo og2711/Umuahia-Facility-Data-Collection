@@ -5,20 +5,32 @@ window.APP_CONFIG = {
     "LPG Plant",
     "Filling Station",
     "PMS/AGO Storage",
+    "Industrial Facility",
   ],
-  // Marker colours on the home-screen map
-  facilityTypeColors: {
-    "LPG Add-On": "#f59e0b",
-    "LPG Plant": "#dc2626",
-    "Filling Station": "#2563eb",
-    "PMS/AGO Storage": "#7c3aed",
+  // Map marker SHAPE for each facility type: circle | square | triangle | diamond | star
+  facilityTypeShapes: {
+    "Filling Station": "circle",
+    "PMS/AGO Storage": "square",
+    "LPG Plant": "triangle",
+    "LPG Add-On": "diamond",
+    "Industrial Facility": "star",
   },
   licenseStatuses: [
     "Licensed (Valid)",
-    "Expired",
+    "Unlicensed (Expired)",
+    "Illegal Facility",
     "Under Renewal",
-    "Not Licensed",
+    "Abandoned",
   ],
+  // COLOUR for each license status (map markers, badges, legend).
+  // Any status not listed here (e.g. older records) shows in grey.
+  licenseStatusColors: {
+    "Licensed (Valid)": "#16a34a",
+    "Under Renewal": "#f97316",
+    "Unlicensed (Expired)": "#7c3aed",
+    "Illegal Facility": "#dc2626",
+    "Abandoned": "#1f2937",
+  },
   // Abia State LGAs (Umuahia is the state capital)
   lgas: [
     "Aba North", "Aba South", "Arochukwu", "Bende", "Ikwuano",
