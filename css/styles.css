@@ -277,6 +277,34 @@ body.map-open .fab { display: none; }
 .chart-tip { position: fixed; z-index: 2000; max-width: 260px; padding: 6px 10px; border-radius: 8px;
   background: #1b2420; color: #fff; font-size: .8rem; pointer-events: none; box-shadow: 0 4px 12px rgba(0,0,0,.2); }
 
+/* ---------- unfinished facility banner ---------- */
+.draft-banner { border-color: #f4c542; background: #fffbea; }
+.draft-banner > div:first-child { display: flex; flex-direction: column; }
+.draft-banner .hint { margin: 2px 0 0; }
+.draft-banner .btn-row { margin-top: 10px; }
+
+/* ---------- photo buttons ---------- */
+.photo-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.photo-actions .btn { padding: 0 6px; }
+.photo-slot img, .detail-photos img { cursor: zoom-in; }
+
+/* ---------- full-screen photo viewer ---------- */
+.lightbox { position: fixed; inset: 0; z-index: 3000; background: #0b0f0d; }
+.lb-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  overflow: hidden; padding: calc(56px + env(safe-area-inset-top)) 0 calc(48px + env(safe-area-inset-bottom)); }
+.lb-stage img { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; user-select: none; }
+.lb-stage.zoomed { overflow: auto; display: block; padding: 0; -webkit-overflow-scrolling: touch; }
+.lb-stage.zoomed img { max-width: none; max-height: none; cursor: zoom-out; }
+.lb-btn { position: absolute; z-index: 1; width: 48px; height: 48px; border: 0; border-radius: 50%;
+  background: rgba(255,255,255,.14); color: #fff; font-size: 1.6rem; line-height: 1; cursor: pointer; }
+.lb-close { top: calc(8px + env(safe-area-inset-top)); right: 10px; font-size: 1.2rem; }
+.lb-prev, .lb-next { top: 50%; transform: translateY(-50%); }
+.lb-prev { left: 8px; } .lb-next { right: 8px; }
+.lb-caption { position: absolute; left: 0; right: 0; bottom: calc(12px + env(safe-area-inset-bottom));
+  text-align: center; color: #dfe7e3; font-size: .85rem; padding: 0 16px; pointer-events: none; }
+.lb-stage.zoomed ~ .lb-prev, .lb-stage.zoomed ~ .lb-next, .lb-stage.zoomed ~ .lb-caption { display: none; }
+body.lb-open { overflow: hidden; }
+
 /* ---------- toast ---------- */
 .toast {
   position: fixed; left: 50%; bottom: 90px; transform: translate(-50%, 20px);

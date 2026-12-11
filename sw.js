@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump VERSION whenever you deploy changes.
-const VERSION = "v15";
+const VERSION = "v17";
 const CACHE = `facility-collector-${VERSION}`;
 const ASSETS = [
   "./",

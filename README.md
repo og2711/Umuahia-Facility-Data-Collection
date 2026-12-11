@@ -9,7 +9,7 @@ A mobile web app for field officers to capture petroleum facilities. It works of
 | Facility type | yes | LPG Add-On, LPG Plant, Filling Station, PMS/AGO Storage |
 | Station / facility name | yes | |
 | Coordinates | yes | GPS capture keeps the best fix for up to 30 s; manual entry allowed |
-| Photo 1 and Photo 2 | yes | Camera capture, resized to 1600 px, with date/time and coordinates stamped on the image |
+| Photo 1 and Photo 2 | yes | **Camera** (stamped with date/time and coordinates) or **Gallery** (stamped "Gallery" with the file's date, since it may be from another time or place); resized to 1600 px. Tap any photo to view it full screen. |
 | License status | yes | Licensed (Valid), Expired, Under Renewal, Not Licensed |
 | LGA, address, license no., expiry, remarks | no | |
 | Field officer, timestamps, GPS accuracy | automatic | |

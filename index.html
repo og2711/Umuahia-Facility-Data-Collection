@@ -61,6 +61,17 @@
       <button id="syncBtn" class="btn btn-wide">Sync now</button>
     </section>
 
+    <section id="draftBanner" class="card draft-banner" hidden>
+      <div>
+        <strong>Unfinished facility</strong>
+        <span id="draftName" class="hint"></span>
+      </div>
+      <div class="btn-row">
+        <button type="button" id="draftContinue" class="btn">Continue</button>
+        <button type="button" id="draftDiscard" class="btn btn-ghost">Discard</button>
+      </div>
+    </section>
+
     <section class="stats">
       <div><strong id="statTotal">0</strong><span>All facilities</span></div>
       <div><strong id="statToday">0</strong><span>Mine</span></div>
@@ -186,19 +197,31 @@
         <div class="photo-grid">
           <div class="photo-slot" data-slot="0">
             <span class="photo-label">Photo 1 — Front / signage</span>
-            <img alt="" hidden />
-            <label class="btn btn-ghost">
-              <input type="file" accept="image/*" capture="environment" hidden />
-              <span>Take photo</span>
-            </label>
+            <img alt="Photo preview (tap to enlarge)" hidden />
+            <div class="photo-actions">
+              <label class="btn btn-ghost btn-sm">
+                <input type="file" accept="image/*" capture="environment" data-source="camera" hidden />
+                <span data-camera-label>Camera</span>
+              </label>
+              <label class="btn btn-ghost btn-sm">
+                <input type="file" accept="image/*" data-source="gallery" hidden />
+                <span>Gallery</span>
+              </label>
+            </div>
           </div>
           <div class="photo-slot" data-slot="1">
             <span class="photo-label">Photo 2 — Facility / tanks</span>
-            <img alt="" hidden />
-            <label class="btn btn-ghost">
-              <input type="file" accept="image/*" capture="environment" hidden />
-              <span>Take photo</span>
-            </label>
+            <img alt="Photo preview (tap to enlarge)" hidden />
+            <div class="photo-actions">
+              <label class="btn btn-ghost btn-sm">
+                <input type="file" accept="image/*" capture="environment" data-source="camera" hidden />
+                <span data-camera-label>Camera</span>
+              </label>
+              <label class="btn btn-ghost btn-sm">
+                <input type="file" accept="image/*" data-source="gallery" hidden />
+                <span>Gallery</span>
+              </label>
+            </div>
           </div>
         </div>
       </fieldset>
@@ -227,6 +250,15 @@
       </div>
     </form>
   </main>
+
+  <!-- Full-screen photo viewer -->
+  <div id="lightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-label="Photo viewer">
+    <div id="lbStage" class="lb-stage"><img id="lbImg" alt="Facility photo" /></div>
+    <button type="button" id="lbClose" class="lb-btn lb-close" aria-label="Close">&#10005;</button>
+    <button type="button" id="lbPrev" class="lb-btn lb-prev" aria-label="Previous photo">&#8249;</button>
+    <button type="button" id="lbNext" class="lb-btn lb-next" aria-label="Next photo">&#8250;</button>
+    <div id="lbCaption" class="lb-caption"></div>
+  </div>
 
   <div id="toast" class="toast" role="status"></div>
 
