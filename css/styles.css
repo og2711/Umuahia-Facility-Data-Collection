@@ -219,6 +219,11 @@ input[type=email], input[type=password] {
 .detail-photos img { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 8px; background: var(--green-soft); }
 a.btn { text-decoration: none; }
 
+/* ---------- my-location button ---------- */
+.map-locate { display: flex; align-items: center; justify-content: center; color: #2563eb; margin-top: 10px !important; }
+.map-locate.busy svg { animation: locate-spin 1s linear infinite; }
+@keyframes locate-spin { to { transform: rotate(360deg); } }
+
 /* ---------- full-screen map ---------- */
 .map-expand { display: flex; align-items: center; justify-content: center; color: #1b2420; }
 .map-card.expanded {

@@ -71,7 +71,39 @@ window.FacilityMap = (() => {
     return inside;
   }
 
-  function init(el, legend) {
+  // ---------- "my location" ----------
+  const ICON_LOCATE = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 1.5v3M10 15.5v3M1.5 10h3M15.5 10h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  let notify = () => {}, locateBtn, meLayer;
+
+  function locate() {
+    if (!("geolocation" in navigator)) return notify("Location isn't available on this device.");
+    locateBtn.classList.add("busy");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        locateBtn.classList.remove("busy");
+        const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+        meLayer.clearLayers();
+        L.circle([lat, lng], { radius: accuracy, color: "#2563eb", weight: 1, fillColor: "#2563eb", fillOpacity: 0.12, interactive: false }).addTo(meLayer);
+        L.circleMarker([lat, lng], { radius: 8, color: "#fff", weight: 3, fillColor: "#2563eb", fillOpacity: 1 })
+          .bindTooltip(`You are here (±${Math.round(accuracy)} m)`).addTo(meLayer);
+        if (!inAbia(lat, lng)) {
+          notify("You're outside Abia State, so the map can't centre on you.");
+          return;
+        }
+        map.setView([lat, lng], Math.max(map.getZoom(), 16));
+      },
+      (err) => {
+        locateBtn.classList.remove("busy");
+        notify(err.code === 1
+          ? "Location permission is off. Allow location for this app in your phone or browser settings."
+          : "Couldn't get your location. Move to an open area and try again.");
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
+    );
+  }
+
+  function init(el, legend, opts = {}) {
+    if (opts.notify) notify = opts.notify;
     if (!window.L) {
       el.innerHTML = '<p class="hint" style="padding:12px">Map unavailable.</p>';
       return;
@@ -126,6 +158,21 @@ window.FacilityMap = (() => {
       },
     });
     map.addControl(new Expand());
+
+    meLayer = L.layerGroup().addTo(map);
+    const Locate = L.Control.extend({
+      options: { position: "topleft" },
+      onAdd() {
+        locateBtn = L.DomUtil.create("button", "map-fit map-locate");
+        locateBtn.type = "button";
+        locateBtn.innerHTML = ICON_LOCATE;
+        locateBtn.title = "Zoom to my location";
+        locateBtn.setAttribute("aria-label", "Zoom to my location");
+        L.DomEvent.on(locateBtn, "click", (e) => { L.DomEvent.stop(e); locate(); });
+        return locateBtn;
+      },
+    });
+    map.addControl(new Locate());
   }
 
   // records: already filtered list; popupHtml(r) builds popup content; onOpen(id) opens a record.
