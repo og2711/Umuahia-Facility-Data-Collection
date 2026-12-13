@@ -846,7 +846,9 @@
     `<span class="badge" style="--c:${FacilityMap.statusColor(status)}">${esc(status)}</span>`;
 
   let scope = "all"; // "all" | "mine"
-  const LIST_LIMIT = 100;
+  // Home list: the 5 most recent. When searching/filtering, show more matches.
+  const LIST_LIMIT = 5;
+  const SEARCH_LIMIT = 50;
 
   // Every facility in the database (cached copy), with this phone's own records on top:
   // a local record replaces the server copy so unsynced edits show straight away.
@@ -902,15 +904,16 @@
       caption: filtered ? `${list.length} facilities matching your filters` : `All ${list.length} facilities in the register`,
     });
 
+    const limit = filtered ? SEARCH_LIMIT : LIST_LIMIT;
     $("#resultInfo").textContent = filtered
-      ? `${list.length} of ${all.length} facilities match` + (list.length > LIST_LIMIT ? ` · showing first ${LIST_LIMIT}` : "")
-      : list.length > LIST_LIMIT ? `Showing latest ${LIST_LIMIT} of ${list.length}. Search to find others.` : "";
+      ? `${list.length} of ${all.length} facilities match` + (list.length > limit ? ` · showing first ${limit}` : "")
+      : list.length > limit ? `Latest ${limit} of ${list.length} facilities. Search or use the map to find others.` : "";
     $("#emptyState").hidden = list.length > 0;
     $("#emptyState").innerHTML = all.length
       ? "No facilities match your search."
       : navigator.onLine ? "No facilities captured yet.<br />Tap <b>+ New facility</b> to start." : "No facilities on this phone yet.<br />Connect to download the database.";
 
-    $("#recordList").innerHTML = list.slice(0, LIST_LIMIT).map((r) => `
+    $("#recordList").innerHTML = list.slice(0, limit).map((r) => `
       <li>
         <button class="record" data-id="${esc(r.id)}">
           ${r.thumb1 || r.photo1 ? `<img src="${url(r.thumb1 || r.photo1)}" alt="" loading="lazy" />` : `<div class="noimg">${FacilityMap.symbol(r.facilityType, r.licenseStatus, 30)}</div>`}
@@ -1027,7 +1030,7 @@
   // Ask the browser not to evict our stored data.
   navigator.storage?.persist?.();
 
-  FacilityMap.init($("#map"), $("#mapLegend"));
+  FacilityMap.init($("#map"), $("#mapLegend"), { notify: (msg) => toast(msg, 4000) });
   Summary.initTooltip($("#summary"));
   showList();
   sync();
